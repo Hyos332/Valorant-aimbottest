@@ -1,0 +1,6 @@
+requests
+opencv-python
+pyautogui
+mss
+pywin32
+numpy
