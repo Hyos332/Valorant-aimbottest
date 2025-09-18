@@ -38,28 +38,56 @@ class Colorbot:
         
     def detect_color(self, frame):
         """Detecta el color púrpura (enemigos en Valorant)"""
+        if frame is None:
+            return []
+        
+        print(f"📸 Frame capturado: {frame.shape}")
+        
         # Convertir BGR a HSV
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         
-        # Rango de color púrpura para enemigos
-        lower_purple = np.array([130, 50, 50])
-        upper_purple = np.array([160, 255, 255])
+        # Rango de color púrpura MÁS AMPLIO
+        lower_purple = np.array([110, 30, 30])  # Más amplio
+        upper_purple = np.array([180, 255, 255])
         
         # Crear máscara
         mask = cv2.inRange(hsv, lower_purple, upper_purple)
         
-        # Encontrar contornos
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        # Contar píxeles púrpuras detectados
+        purple_pixels = np.sum(mask > 0)
+        print(f"🟣 Píxeles púrpuras detectados: {purple_pixels}")
         
-        targets = []
-        for contour in contours:
-            if cv2.contourArea(contour) > 10:  # Filtrar contornos pequeños
-                M = cv2.moments(contour)
-                if M["m00"] != 0:
-                    cx = int(M["m10"] / M["m00"])
-                    cy = int(M["m01"] / M["m00"])
+        # Si hay suficientes píxeles púrpuras, crear target artificial en el centro de masa
+        if purple_pixels > 10:
+            # Encontrar contornos
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            
+            targets = []
+            
+            # Si no hay contornos grandes, crear target desde el centro de masa de todos los píxeles
+            if len(contours) == 0 or max([cv2.contourArea(c) for c in contours]) < 5:
+                # Calcular centro de masa de todos los píxeles púrpuras
+                moments = cv2.moments(mask)
+                if moments["m00"] > 0:
+                    cx = int(moments["m10"] / moments["m00"])
+                    cy = int(moments["m01"] / moments["m00"])
                     targets.append((cx, cy))
+                    print(f"🎯 Target desde centro de masa: ({cx}, {cy})")
+            else:
+                # Usar contornos normales
+                for contour in contours:
+                    area = cv2.contourArea(contour)
+                    if area > 3:  # Área mínima MÁS PEQUEÑA
+                        M = cv2.moments(contour)
+                        if M["m00"] != 0:
+                            cx = int(M["m10"] / M["m00"])
+                            cy = int(M["m01"] / M["m00"])
+                            targets.append((cx, cy))
+                            print(f"🎯 Target desde contorno: ({cx}, {cy}) con área: {area}")
+        else:
+            targets = []
         
+        print(f"🎯 Total targets: {len(targets)}")
         return targets
     
     def get_closest_target(self, targets):
@@ -94,6 +122,8 @@ class Colorbot:
                     closest = self.get_closest_target(targets)
                     
                     if closest:
+                        print(f"🎯 Objetivo detectado en: {closest}")
+                        
                         # Calcular movimiento necesario
                         center_x = self.capture_region[2] // 2
                         center_y = self.capture_region[3] // 2
@@ -101,16 +131,23 @@ class Colorbot:
                         dx = closest[0] - center_x
                         dy = closest[1] - center_y
                         
+                        print(f"📊 Centro: ({center_x}, {center_y}), Objetivo: {closest}")
+                        print(f"📊 Diferencia: dx={dx}, dy={dy}")
+                        
                         # Aplicar velocidad y límites de FOV
                         if abs(dx) <= self.settings.aimbot_x_fov and abs(dy) <= self.settings.aimbot_y_fov:
                             move_x = dx * self.settings.aimbot_x_speed
                             move_y = dy * self.settings.aimbot_y_speed
                             
+                            print(f"🖱️ Moviendo ratón: x={move_x:.2f}, y={move_y:.2f}")
+                            
                             # Mover ratón
                             self.mouse.move(int(move_x), int(move_y))
-                            
+                        else:
+                            print(f"❌ Objetivo fuera de FOV: dx={dx} (límite: {self.settings.aimbot_x_fov}), dy={dy} (límite: {self.settings.aimbot_y_fov})")
+                        
                 except Exception as e:
-                    pass
+                    print(f"Error en aimbot: {e}")
                     
             time.sleep(0.01)  # 100 FPS
     
@@ -131,6 +168,8 @@ class Colorbot:
                     targets = self.detect_color(frame)
                     
                     if targets:
+                        print("🔫 DISPARANDO!")
+                        
                         # Delay aleatorio
                         delay = random.randint(self.settings.triggerbot_min_delay, self.settings.triggerbot_max_delay)
                         time.sleep(delay / 1000.0)
@@ -140,7 +179,7 @@ class Colorbot:
                         time.sleep(0.1)  # Evitar spam de clics
                         
                 except Exception as e:
-                    pass
+                    print(f"Error en triggerbot: {e}")
                     
             time.sleep(0.01)
     
@@ -148,20 +187,33 @@ class Colorbot:
         """Verifica el estado de las teclas"""
         while self.running:
             try:
+                # Verificar tecla F constantemente
+                f_key_state = win32api.GetAsyncKeyState(0x46) & 0x8000
+                if f_key_state:
+                    print("⌨️ Tecla F presionada - Estado detectado")
+                
                 # Verificar aimbot toggle
                 if self.settings.aimbot_enabled:
                     aimbot_state = win32api.GetAsyncKeyState(self.settings.aimbot_toggle_key) & 0x8000
+                    if aimbot_state and not self.aimbot_enabled:
+                        print(f"🎯 AIMBOT ACTIVADO con tecla (código: {hex(self.settings.aimbot_toggle_key)})")
+                    elif not aimbot_state and self.aimbot_enabled:
+                        print("🎯 AIMBOT DESACTIVADO")
                     self.aimbot_enabled = bool(aimbot_state)
                 
                 # Verificar triggerbot toggle
                 if self.settings.triggerbot_enabled:
                     triggerbot_state = win32api.GetAsyncKeyState(self.settings.triggerbot_toggle_key) & 0x8000
+                    if triggerbot_state and not self.triggerbot_enabled:
+                        print(f"🔫 TRIGGERBOT ACTIVADO con tecla (código: {hex(self.settings.triggerbot_toggle_key)})")
+                    elif not triggerbot_state and self.triggerbot_enabled:
+                        print("🔫 TRIGGERBOT DESACTIVADO")
                     self.triggerbot_enabled = bool(triggerbot_state)
-                    
-            except Exception as e:
-                pass
                 
-            time.sleep(0.01)
+            except Exception as e:
+                print(f"Error en check_keys: {e}")
+            
+            time.sleep(0.1)  # Aumentado para ver mejor los mensajes
     
     def listen(self):
         """Inicia todos los hilos"""

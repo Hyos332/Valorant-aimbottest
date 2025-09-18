@@ -1,5 +1,6 @@
 import mss
 import numpy as np
+import threading
 
 class Capture:
     """
@@ -10,7 +11,14 @@ class Capture:
         """
         Initializes the Capture class with screen capture parameters.
         """
-        self.sct = mss.mss()
+        # Usar thread local storage para MSS
+        self.local = threading.local()
+    
+    def _get_sct(self):
+        """Obtiene una instancia de MSS específica para el hilo actual"""
+        if not hasattr(self.local, 'sct'):
+            self.local.sct = mss.mss()
+        return self.local.sct
     
     def get_screenshot(self, region):
         """
@@ -29,6 +37,8 @@ class Capture:
             "height": region[3]
         }
         
-        screenshot = self.sct.grab(monitor)
+        # Usar la instancia específica del hilo
+        sct = self._get_sct()
+        screenshot = sct.grab(monitor)
         img = np.array(screenshot)
         return img[:, :, :3]  # Remover canal alpha
